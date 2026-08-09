@@ -114,7 +114,9 @@ static bool fetchWeather(const Settings& s) {
     // A TLS handshake needs one large contiguous block; skip the poll rather
     // than crash when the heap is fragmented (same guard as the ticker). The
     // budget is the receive buffer plus BearSSL's own working set.
-    if (ESP.getMaxFreeBlockSize() < (OPENMETEO_RXBUF + 9000)) { g_lastStage = "heap"; return false; }
+    // platformMaxFreeBlock(), not ESP.getMaxFreeBlockSize(): the latter is
+    // ESP8266-only and breaks the ESP32 targets at compile time.
+    if (platformMaxFreeBlock() < (OPENMETEO_RXBUF + 9000)) { g_lastStage = "heap"; return false; }
 #if defined(SMALLTV_ESP8266)
     // open-meteo is ECDHE-only, so it does NOT get the cheap static-RSA suites
     // (unlike Yahoo/GitHub). P-256 is pinned in BearSslTuning.cpp, and the
