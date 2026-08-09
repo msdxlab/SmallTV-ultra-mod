@@ -48,10 +48,11 @@ static void fmtReset(int mins, char* out, size_t n) {
   else            snprintf(out, n, "%dm", m);
 }
 
+// The bar carries the Claude brand colour (the terra-cotta already used for the
+// title accent), except for a nearly-exhausted window, which goes red so 95%
+// can't be mistaken for 20% at a glance.
 static uint16_t barColor(float pct) {
-  if (pct >= 90) return C_RED;
-  if (pct >= 75) return C_ACCENT;
-  return C_UGREEN;
+  return (pct >= 90) ? C_RED : C_ACCENT;
 }
 
 // One usage card: big %, a 5h/7d label, a fill bar coloured by load, and the
@@ -182,7 +183,16 @@ void UsageMode::service(const Settings& s) {
 
   if (usageFresh(staleMs)) {
     if (showingMascot_) { showingMascot_ = false; needRender_ = true; }
-    if (u.lastOkMs != usageRenderedOk_) { usageRenderedOk_ = u.lastOkMs; needRender_ = true; }
+    // Repaint on a change in what is drawn, not on payload arrival: the daemon
+    // re-pushes the same numbers every 20 s, and repainting each time made the
+    // screen flash continuously.
+    uint32_t sig = 2166136261u;
+    sig = (sig * 31u) ^ (uint32_t)(int)lroundf(u.sessionPct);
+    sig = (sig * 31u) ^ (uint32_t)u.sessionResetMin;
+    sig = (sig * 31u) ^ (uint32_t)(int)lroundf(u.weeklyPct);
+    sig = (sig * 31u) ^ (uint32_t)u.weeklyResetMin;
+    for (const char* p = u.status; *p; p++) sig = (sig * 31u) ^ (uint8_t)*p;
+    if (sig != usageRenderedOk_) { usageRenderedOk_ = sig; needRender_ = true; }
     if (needRender_) { drawUsage(u); needRender_ = false; }
   } else {
     if (!showingMascot_) {
