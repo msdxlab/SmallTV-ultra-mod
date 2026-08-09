@@ -98,7 +98,11 @@ void netBegin(const Settings& s, void (*onProgress)(const char*)) {
       g_curNet = (int8_t)order[k];
       g_mode = NET_STA;
       if (MDNS.begin(g_hostname.c_str())) {
-        MDNS.addService("http", "tcp", 80);
+        // Advertising _http._tcp is what puts the device in every "network
+        // devices" browser on the LAN. On a shared network that is the whole
+        // discovery path for someone who has no business in the config page,
+        // so it is optional; the daemon service below is unaffected.
+        if (!s.hideHttpMdns) MDNS.addService("http", "tcp", 80);
 #if WITH_USAGE
         // Discoverable usage-push service so the clawdmeter daemon can find and
         // push to every SmallTV on the LAN (no hardcoded host). TXT carries the

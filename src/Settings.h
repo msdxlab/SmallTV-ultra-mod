@@ -72,6 +72,45 @@ struct UsageSettings {
   void fromJson(JsonObjectConst o);
 };
 
+// ---- Codex usage feature slice ---------------------------------------------
+// Same shape as UsageSettings: blank URL = the daemon pushes to /api/usage2.
+struct CodexSettings {
+  String   usageUrl;      // daemon HTTP endpoint, e.g. http://192.168.1.10:8788/
+  uint16_t pollSec;       // refresh period
+
+  void setDefaults();
+  void toJson(JsonObject o) const;
+  void fromJson(JsonObjectConst o);
+};
+
+// ---- Clock face + weather feature slice ------------------------------------
+// The clock face itself needs no config beyond formatting; the weather block is
+// what carries a location. lat/lon 0,0 means "not set" and the face then shows
+// the time alone instead of a permanent error.
+struct WeatherSettings {
+  bool     enabled;       // draw the weather block at all
+  float    lat, lon;      // location for the forecast
+  uint8_t  source;        // WX_SRC_DIRECT or WX_SRC_WEBHOOK
+  String   webhookUrl;    // LAN proxy base URL (when source=webhook)
+  bool     unitsF;        // true = Fahrenheit, false = Celsius
+  uint16_t pollSec;       // refresh period
+
+  // Clock-face formatting (kept here so the face has one settings slice).
+  // city/country are the stock face's header line; they are labels only — the
+  // forecast itself comes from lat/lon.
+  String   city;
+  String   country;
+  bool     showIp;
+  bool     showHumidity;
+  bool     format24h;
+  bool     showSeconds;
+  bool     showDate;
+
+  void setDefaults();
+  void toJson(JsonObject o) const;
+  void fromJson(JsonObjectConst o);
+};
+
 // ---- Clock / night mode slice (device-wide) --------------------------------
 struct ClockSettings {
   String   tz;            // IANA display name, e.g. "Europe/Rome" (UI round-trip)
@@ -121,12 +160,17 @@ struct Settings {
   String apPass;        // empty => open network
   String hostname;      // mDNS name => http://<hostname>.local
 
+  // --- Web UI access ---
+  String uiUser;        // login name (defaults to "admin")
+  String uiPass;        // empty => no authentication at all
+  bool   hideHttpMdns;  // don't advertise _http._tcp (stay out of network browsers)
+
   // --- Active feature ---
-  uint8_t mode;         // MODE_STOCKS / MODE_USAGE / MODE_RADAR / MODE_CAROUSEL
+  uint8_t mode;         // MODE_STOCKS / MODE_USAGE / MODE_RADAR / MODE_CODEX / MODE_CAROUSEL
 
   // --- Carousel (mode == MODE_CAROUSEL): dwell + which features rotate ---
   uint16_t carouselSec;
-  bool carouselTicker, carouselUsage, carouselRadar;
+  bool carouselTicker, carouselUsage, carouselRadar, carouselCodex, carouselClock, carouselAll;
 
   // --- Shared HTTP / display ---
   uint16_t httpTimeout; // ms
@@ -138,8 +182,10 @@ struct Settings {
   // --- Feature slices ---
   TickerSettings ticker;
   UsageSettings  usage;
-  RadarSettings  radar;
-  ClockSettings  clock;
+  CodexSettings   codex;
+  RadarSettings   radar;
+  ClockSettings   clock;
+  WeatherSettings weather;
 
   void setDefaults();
 };

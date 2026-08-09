@@ -25,6 +25,15 @@
 #if WITH_USAGE
 #include "UsageMode.h"
 #endif
+#if WITH_CODEX
+#include "CodexMode.h"
+#endif
+#if WITH_CLOCK
+#include "ClockMode.h"
+#endif
+#if WITH_DASH
+#include "DashMode.h"
+#endif
 #if WITH_RADAR
 #include "RadarMode.h"
 #endif
@@ -33,11 +42,22 @@
 // The compiled-in features, in display order. main.cpp holds no per-feature
 // state of its own — each mode owns its fetch/render/dirty tracking.
 static DisplayMode* kModes[] = {
+// The clock face leads the carousel: it is the screen the device falls back to
+// when no daemon is feeding it.
+#if WITH_CLOCK
+  &g_clockMode,
+#endif
+#if WITH_DASH
+  &g_dashMode,
+#endif
 #if WITH_TICKER
   &g_tickerMode,
 #endif
 #if WITH_USAGE
   &g_usageMode,
+#endif
+#if WITH_CODEX
+  &g_codexMode,
 #endif
 #if WITH_RADAR
   &g_radarMode,
@@ -55,6 +75,9 @@ static bool carouselHas(const Settings& s, const DisplayMode* m) {
   switch (m->modeConst()) {
     case MODE_STOCKS: return s.carouselTicker;
     case MODE_USAGE:  return s.carouselUsage;
+    case MODE_CODEX:  return s.carouselCodex;
+    case MODE_CLOCK:  return s.carouselClock;
+    case MODE_ALL:    return s.carouselAll;
     case MODE_RADAR:  return s.carouselRadar;
     default:          return true;
   }
@@ -72,6 +95,13 @@ static void carouselNext(const Settings& s) {
     return;
   }
 }
+
+// Which face is on the panel right now, for the web UI's screen mirror. Set
+// from the loop rather than recomputed on request: activeMode() advances the
+// carousel as a side effect, so calling it from a web handler would make
+// opening the page shove the rotation forward.
+static const char* g_activeId = "";
+const char* appActiveModeId() { return g_activeId; }
 
 static DisplayMode* activeMode(const Settings& s) {
   if (s.mode == MODE_CAROUSEL && kModeCount > 0) {
@@ -237,7 +267,7 @@ void loop() {
   appApplyBrightness();
 
   DisplayMode* m = activeMode(g_settings);
-  if (m) m->service(g_settings);
+  if (m) { g_activeId = m->id(); m->service(g_settings); }
 
   delay(5);
 }

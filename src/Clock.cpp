@@ -38,13 +38,29 @@ void clockBegin(const Settings& s) {
   s_ntpStarted = true;
 }
 
+// Does anything on this device actually need wall-clock time? Night mode does,
+// and so does the clock face as soon as it can appear (selected outright, or
+// ticked in the carousel).
+static bool clockWanted(const Settings& s) {
+#if WITH_CLOCK
+  if (s.mode == MODE_CLOCK) return true;
+  if (s.mode == MODE_CAROUSEL && s.carouselClock) return true;
+#endif
+#if WITH_DASH
+  // The combined dashboard draws the same clock, so it needs SNTP just as much.
+  if (s.mode == MODE_ALL) return true;
+  if (s.mode == MODE_CAROUSEL && s.carouselAll) return true;
+#endif
+  return s.clock.nightEnabled;
+}
+
 void clockReapply(const Settings& s) {
-  // SNTP only runs when night mode needs it. Starting the lwIP SNTP client is a
+  // SNTP only runs when something needs it. Starting the lwIP SNTP client is a
   // permanent mid-arena heap allocation, and on the memory-tight ESP8266 that can
   // fragment the largest contiguous block below what the cash.ch TLS handshake
   // needs (blanking those tickers). So arm on the first enable, re-arm on a
-  // timezone change, and never start it while night mode is off.
-  if (!s.clock.nightEnabled) return;
+  // timezone change, and never start it while nothing reads the clock.
+  if (!clockWanted(s)) return;
   if (!s_ntpStarted || s.clock.tzPosix != s_armedTz) clockBegin(s);
 }
 

@@ -137,6 +137,24 @@ void UsageSettings::fromJson(JsonObjectConst o) {
 }
 
 // ===========================================================================
+// Codex slice
+// ===========================================================================
+void CodexSettings::setDefaults() {
+  usageUrl = "";
+  pollSec = DEFAULT_POLL_SEC;
+}
+
+void CodexSettings::toJson(JsonObject o) const {
+  o["usageUrl"] = usageUrl;
+  o["pollSec"]  = pollSec;
+}
+
+void CodexSettings::fromJson(JsonObjectConst o) {
+  if (o["usageUrl"].is<const char*>()) usageUrl = o["usageUrl"].as<String>();
+  if (o["pollSec"].is<int>())          pollSec = max(10, (int)o["pollSec"]);
+}
+
+// ===========================================================================
 // Clock / night mode slice
 // ===========================================================================
 static uint16_t hhmmToMin(const char* s, uint16_t fallback) {
@@ -178,6 +196,65 @@ void ClockSettings::fromJson(JsonObjectConst o) {
   if (o["nightStart"].is<const char*>())  nightStartMin = hhmmToMin(o["nightStart"], nightStartMin);
   if (o["nightEnd"].is<const char*>())    nightEndMin   = hhmmToMin(o["nightEnd"], nightEndMin);
   if (o["nightLevel"].is<int>())          nightLevel = constrain((int)o["nightLevel"], 0, 100);
+}
+
+// ===========================================================================
+// Clock face + weather slice
+// ===========================================================================
+void WeatherSettings::setDefaults() {
+  enabled     = DEFAULT_WX_ENABLED;
+  lat         = DEFAULT_WX_LAT;
+  lon         = DEFAULT_WX_LON;
+  source      = DEFAULT_WX_SRC;
+  webhookUrl  = "";
+  unitsF      = DEFAULT_WX_UNITS_F;
+  pollSec     = DEFAULT_WX_POLL_SEC;
+  city        = "";
+  country     = "";
+  showIp      = DEFAULT_CLK_SHOW_IP;
+  showHumidity = DEFAULT_CLK_HUMIDITY;
+  format24h   = DEFAULT_CLK_24H;
+  showSeconds = DEFAULT_CLK_SECONDS;
+  showDate    = DEFAULT_CLK_DATE;
+}
+
+void WeatherSettings::toJson(JsonObject o) const {
+  o["enabled"]     = enabled;
+  o["lat"]         = lat;
+  o["lon"]         = lon;
+  o["source"]      = (source == WX_SRC_WEBHOOK) ? "webhook" : "direct";
+  o["webhookUrl"]  = webhookUrl;
+  o["unitsF"]      = unitsF;
+  o["pollSec"]     = pollSec;
+  o["city"]        = city;
+  o["country"]     = country;
+  o["showIp"]      = showIp;
+  o["showHumidity"] = showHumidity;
+  o["format24h"]   = format24h;
+  o["showSeconds"] = showSeconds;
+  o["showDate"]    = showDate;
+}
+
+void WeatherSettings::fromJson(JsonObjectConst o) {
+  if (o["enabled"].is<bool>())                    enabled = o["enabled"];
+  if (o["lat"].is<float>() || o["lat"].is<int>()) lat = o["lat"].as<float>();
+  if (o["lon"].is<float>() || o["lon"].is<int>()) lon = o["lon"].as<float>();
+  if (o["source"].is<const char*>()) {
+    String src = o["source"].as<String>();
+    source = src.equalsIgnoreCase("webhook") ? WX_SRC_WEBHOOK : WX_SRC_DIRECT;
+  }
+  if (o["webhookUrl"].is<const char*>()) webhookUrl = o["webhookUrl"].as<String>();
+  if (o["unitsF"].is<bool>())       unitsF = o["unitsF"];
+  // Minutes, not seconds: the upstream API rate-limits and the ESP8266 pays a
+  // real heap cost per handshake.
+  if (o["pollSec"].is<int>())       pollSec = constrain((int)o["pollSec"], 300, 21600);
+  if (o["city"].is<const char*>())     { city = o["city"].as<String>(); city.remove(MAX_CITY_LEN); }
+  if (o["country"].is<const char*>())  { country = o["country"].as<String>(); country.remove(MAX_COUNTRY_LEN); }
+  if (o["showIp"].is<bool>())       showIp = o["showIp"];
+  if (o["showHumidity"].is<bool>()) showHumidity = o["showHumidity"];
+  if (o["format24h"].is<bool>())    format24h = o["format24h"];
+  if (o["showSeconds"].is<bool>())  showSeconds = o["showSeconds"];
+  if (o["showDate"].is<bool>())     showDate = o["showDate"];
 }
 
 // ===========================================================================
@@ -274,9 +351,18 @@ void Settings::setDefaults() {
   // mDNS out of the box. A hostname saved in config.json overrides this.
   hostname = String(DEFAULT_HOSTNAME) + "-" + String(platformChipId() & 0xFFFF, HEX);
 
+  uiUser = DEFAULT_UI_USER;
+  uiPass = "";                    // no auth until one is set
+  hideHttpMdns = DEFAULT_HIDE_HTTP_MDNS;
+
   mode = DEFAULT_MODE;
   carouselSec = DEFAULT_CAROUSEL_SEC;
-  carouselTicker = carouselUsage = carouselRadar = true;
+  // Default rotation: clock -> Claude -> Codex. Ticker and radar stay available
+  // but unticked, so the out-of-box carousel is the three screens above.
+  carouselClock = carouselUsage = carouselCodex = true;
+  // The combined dashboard duplicates what the other three show, so it ships
+  // available but out of the rotation.
+  carouselTicker = carouselRadar = carouselAll = false;
   httpTimeout = DEFAULT_HTTP_TIMEOUT;
 
   brightness = DEFAULT_BRIGHTNESS;
@@ -286,8 +372,10 @@ void Settings::setDefaults() {
 
   ticker.setDefaults();
   usage.setDefaults();
+  codex.setDefaults();
   radar.setDefaults();
   clock.setDefaults();
+  weather.setDefaults();
 }
 
 // ---------------------------------------------------------------------------
@@ -347,19 +435,34 @@ void settingsToJson(const Settings& s, JsonObject root, bool includeSecrets) {
   root["staPassSet"] = s.wifiCount && s.wifi[0].pass.length() > 0;
   root["apSsid"]     = s.apSsid;
   root["apPassSet"]  = s.apPass.length() > 0;
+
+  // Web UI credentials: same masking rule as the WiFi passwords — the browser
+  // is told whether one is set, never what it is. The full value only reaches
+  // config.json (and therefore the config backup export).
+  root["uiUser"]       = s.uiUser;
+  root["uiPassSet"]    = s.uiPass.length() > 0;
+  root["hideHttpMdns"] = s.hideHttpMdns;
+
   if (includeSecrets) {
     root["staPass"]  = s.wifiCount ? s.wifi[0].pass : "";
     root["apPass"]   = s.apPass;
+    root["uiPass"]   = s.uiPass;
   }
 
   // Mode + shared HTTP/display
   root["mode"]              = (s.mode == MODE_RADAR)    ? "radar"
                             : (s.mode == MODE_USAGE)    ? "usage"
+                            : (s.mode == MODE_CODEX)    ? "codex"
+                            : (s.mode == MODE_CLOCK)    ? "clock"
+                            : (s.mode == MODE_ALL)      ? "all"
                             : (s.mode == MODE_CAROUSEL) ? "carousel" : "stocks";
   root["carouselSec"]       = s.carouselSec;
   root["carouselTicker"]    = s.carouselTicker;
   root["carouselUsage"]     = s.carouselUsage;
   root["carouselRadar"]     = s.carouselRadar;
+  root["carouselCodex"]     = s.carouselCodex;
+  root["carouselClock"]     = s.carouselClock;
+  root["carouselAll"]       = s.carouselAll;
   root["httpTimeout"]       = s.httpTimeout;
   root["brightness"]        = s.brightness;
   root["autoBrightness"]    = s.autoBrightness;
@@ -369,6 +472,8 @@ void settingsToJson(const Settings& s, JsonObject root, bool includeSecrets) {
   // Feature slices
   s.ticker.toJson(root["ticker"].to<JsonObject>());
   s.usage.toJson(root["usage"].to<JsonObject>());
+  s.codex.toJson(root["codex"].to<JsonObject>());
+  s.weather.toJson(root["weather"].to<JsonObject>());
   s.radar.toJson(root["radar"].to<JsonObject>());
   s.clock.toJson(root["clock"].to<JsonObject>());
 }
@@ -413,6 +518,20 @@ void settingsApplyJson(Settings& s, JsonObjectConst root) {
       if (s.wifiCount < 1) s.wifiCount = 1;
     }
   }
+  if (root["uiUser"].is<const char*>()) {
+    s.uiUser = root["uiUser"].as<String>();
+    if (!s.uiUser.length()) s.uiUser = DEFAULT_UI_USER;
+  }
+  // Blank password = keep the stored one, so saving the form without retyping
+  // it doesn't silently disable auth. Removing it takes an explicit flag.
+  if (root["uiPassClear"].is<bool>() && root["uiPassClear"].as<bool>()) {
+    s.uiPass = "";
+  } else if (root["uiPass"].is<const char*>()) {
+    String p = root["uiPass"].as<String>();
+    if (p.length()) s.uiPass = p;
+  }
+  if (root["hideHttpMdns"].is<bool>()) s.hideHttpMdns = root["hideHttpMdns"];
+
   if (root["apSsid"].is<const char*>()) s.apSsid = root["apSsid"].as<String>();
   // AP password: apply as-is when present (empty allowed => open AP).
   if (root["apPass"].is<const char*>()) s.apPass = root["apPass"].as<String>();
@@ -421,12 +540,18 @@ void settingsApplyJson(Settings& s, JsonObjectConst root) {
     String m = root["mode"].as<String>();
     s.mode = m.equalsIgnoreCase("radar")    ? MODE_RADAR
            : m.equalsIgnoreCase("usage")    ? MODE_USAGE
+           : m.equalsIgnoreCase("codex")    ? MODE_CODEX
+           : m.equalsIgnoreCase("clock")    ? MODE_CLOCK
+           : m.equalsIgnoreCase("all")      ? MODE_ALL
            : m.equalsIgnoreCase("carousel") ? MODE_CAROUSEL : MODE_STOCKS;
   }
   if (root["carouselSec"].is<int>())      s.carouselSec = constrain((int)root["carouselSec"], 5, 3600);
   if (root["carouselTicker"].is<bool>())  s.carouselTicker = root["carouselTicker"];
   if (root["carouselUsage"].is<bool>())   s.carouselUsage = root["carouselUsage"];
   if (root["carouselRadar"].is<bool>())   s.carouselRadar = root["carouselRadar"];
+  if (root["carouselCodex"].is<bool>())   s.carouselCodex = root["carouselCodex"];
+  if (root["carouselClock"].is<bool>())   s.carouselClock = root["carouselClock"];
+  if (root["carouselAll"].is<bool>())     s.carouselAll = root["carouselAll"];
 
   if (root["httpTimeout"].is<int>())        s.httpTimeout = constrain((int)root["httpTimeout"], 1000, 20000);
   if (root["brightness"].is<int>())         s.brightness = constrain((int)root["brightness"], 0, 100);
@@ -441,6 +566,9 @@ void settingsApplyJson(Settings& s, JsonObjectConst root) {
   s.ticker.fromJson(t);
   JsonObjectConst u = root["usage"].is<JsonObjectConst>() ? root["usage"].as<JsonObjectConst>() : root;
   s.usage.fromJson(u);
+  // Codex is newer than the flat layout, so only the nested object applies.
+  if (root["codex"].is<JsonObjectConst>()) s.codex.fromJson(root["codex"].as<JsonObjectConst>());
+  if (root["weather"].is<JsonObjectConst>()) s.weather.fromJson(root["weather"].as<JsonObjectConst>());
   // Radar has no legacy flat layout; only apply when its nested object is present.
   if (root["radar"].is<JsonObjectConst>()) s.radar.fromJson(root["radar"].as<JsonObjectConst>());
   if (root["clock"].is<JsonObjectConst>()) s.clock.fromJson(root["clock"].as<JsonObjectConst>());

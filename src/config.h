@@ -11,22 +11,26 @@
 // ---------------------------------------------------------------------------
 // Firmware identity
 // ---------------------------------------------------------------------------
-#define FW_NAME     "smalltv-mod"
-#define FW_VERSION  "2.8.2"
+#define FW_NAME     "smalltv-ultra-mod"
+// Fork versioning is independent of upstream's: this is 1.0.0 of the fork,
+// built on smalltv-mod 2.8.2 (see UPSTREAM_VERSION, shown in the web UI).
+#define FW_VERSION       "1.0.0"
+#define UPSTREAM_VERSION "2.8.2"
 
 // Project / update references (shown in the web UI; used by the GitHub self-update)
-#define REPO_URL      "https://github.com/giovi321/smalltv-mod"
-#define REPO_OWNER    "giovi321"
-#define REPO_NAME     "smalltv-mod"
+#define REPO_URL      "https://github.com/msdxlab/SmallTV-ultra-mod"
+#define REPO_OWNER    "msdxlab"
+#define REPO_NAME     "SmallTV-ultra-mod"
+#define UPSTREAM_URL  "https://github.com/giovi321/smalltv-mod"
 // Release asset the GitHub self-updater pulls — one app image per target.
 #if defined(SMALLTV_ESP32C2)
-  #define UPDATE_ASSET "smalltv-mod-firmware-c2.bin"
+  #define UPDATE_ASSET "smalltv-ultra-mod-firmware-c2.bin"
 #elif defined(SMALLTV_ESP32_PRO)
-  #define UPDATE_ASSET "smalltv-mod-firmware-esp32-pro.bin"
+  #define UPDATE_ASSET "smalltv-ultra-mod-firmware-esp32-pro.bin"
 #elif defined(SMALLTV_ESP32)
-  #define UPDATE_ASSET "smalltv-mod-firmware-esp32.bin"
+  #define UPDATE_ASSET "smalltv-ultra-mod-firmware-esp32.bin"
 #else
-  #define UPDATE_ASSET "smalltv-mod-firmware.bin"
+  #define UPDATE_ASSET "smalltv-ultra-mod-firmware.bin"
 #endif
 #define GH_API_HOST   "api.github.com"
 #define DAEMON_URL    "https://github.com/giovi321/clawdmeter-daemon"
@@ -65,12 +69,19 @@
 //   1 = Claude usage meter (mascot + 5h/7d usage bars, fed by the daemon/)
 //   2 = plane radar
 //   3 = carousel: rotate through the ticked features on a timer
+//   4 = Codex usage meter (same daemon, OpenAI Codex windows)
+// Carousel keeps its historic value so an existing config.json stays valid.
 // ---------------------------------------------------------------------------
 #define MODE_STOCKS    0
 #define MODE_USAGE     1
 #define MODE_RADAR     2
 #define MODE_CAROUSEL  3
-#define DEFAULT_MODE MODE_STOCKS
+#define MODE_CODEX     4
+#define MODE_CLOCK     5
+#define MODE_ALL       6   // everything on one face: clock + weather + both meters
+// Out of the box the device rotates clock -> Claude -> Codex; the ticker and
+// radar ship unticked (still one flag away in the web UI).
+#define DEFAULT_MODE MODE_CAROUSEL
 #define DEFAULT_CAROUSEL_SEC 30      // per-mode dwell in carousel
 
 // ---------------------------------------------------------------------------
@@ -88,6 +99,53 @@
 #ifndef WITH_RADAR
 #define WITH_RADAR 1
 #endif
+#ifndef WITH_CODEX
+#define WITH_CODEX 1
+#endif
+#ifndef WITH_CLOCK
+#define WITH_CLOCK 1
+#endif
+// The combined dashboard needs the three feature modules it renders.
+#if WITH_CLOCK && WITH_USAGE && WITH_CODEX
+  #ifndef WITH_DASH
+  #define WITH_DASH 1
+  #endif
+#else
+  #undef WITH_DASH
+  #define WITH_DASH 0
+#endif
+
+// ---------------------------------------------------------------------------
+// Clock face (MODE_CLOCK): big time + date, optional current weather.
+//   Weather source: 0 = the device fetches Open-Meteo directly over HTTPS
+//                   (no API key), 1 = a LAN webhook returning the same JSON.
+// Open-Meteo is ECDHE-only, which is the heavy handshake on the ESP8266 — hence
+// the session cache + contiguous-heap guard in WeatherClient, and a poll period
+// measured in minutes rather than seconds.
+// ---------------------------------------------------------------------------
+#define WX_SRC_DIRECT   0
+#define WX_SRC_WEBHOOK  1
+#define OPENMETEO_HOST       "api.open-meteo.com"
+#define OPENMETEO_PATH       "/v1/forecast"
+#define OPENMETEO_USER_AGENT "Mozilla/5.0 (SmallTV)"
+// TLS receive buffer for the direct fetch. 2048 is only safe against a server
+// that negotiates MFLN; open-meteo does not, so it must be large enough for the
+// full certificate record — same reason the GitHub quotes path uses 5 KB.
+#define OPENMETEO_RXBUF      5120
+
+#define DEFAULT_WX_ENABLED   true
+#define DEFAULT_WX_SRC       WX_SRC_DIRECT
+#define DEFAULT_WX_LAT       0.0f      // 0,0 = not set yet -> face shows the time only
+#define DEFAULT_WX_LON       0.0f
+#define DEFAULT_WX_POLL_SEC  900       // 15 min; the API asks for no more than that
+#define DEFAULT_WX_UNITS_F   false     // false = Celsius
+#define DEFAULT_CLK_24H      true
+#define DEFAULT_CLK_SECONDS  true      // the stock face shows seconds
+#define DEFAULT_CLK_DATE     true
+#define DEFAULT_CLK_SHOW_IP  true      // stock prints the device IP under the city
+#define DEFAULT_CLK_HUMIDITY true
+#define MAX_CITY_LEN         14        // fits the header line at text size 2
+#define MAX_COUNTRY_LEN      3         // badge, e.g. "KR"
 
 // Claude usage mode: once data stops arriving for this long (PC asleep, daemon
 // stopped, network down) the screen switches from the stats to the idle mascot
@@ -174,6 +232,24 @@
 // ---------------------------------------------------------------------------
 // Defaults (used on first boot / factory reset)
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Web UI access control
+//   An empty password disables auth entirely (upstream behaviour, first boot).
+//   With one set, every config/OTA endpoint needs it — except the two usage
+//   push endpoints, which the PC daemons post to without credentials.
+//   For UI_AUTH_GRACE_MS after power-on the UI is open regardless, so a
+//   forgotten password is recoverable by power-cycling the device and setting a
+//   new one inside that window. That trade is deliberate: it costs physical
+//   access, which is a far weaker threat than a locked-out owner with a glued
+//   case.
+// ---------------------------------------------------------------------------
+#define DEFAULT_UI_USER      "admin"
+#define UI_AUTH_REALM        "SmallTV"
+#define UI_AUTH_GRACE_MS     120000UL   // 2 min unlocked after boot
+// Stop advertising _http._tcp so the device no longer shows up by name in
+// network browsers. _clawdmeter._tcp stays, because the daemons discover it.
+#define DEFAULT_HIDE_HTTP_MDNS true
+
 #define DEFAULT_AP_SSID      "SmallTV-Setup"
 #define DEFAULT_AP_PASS      ""              // empty => open AP
 #define DEFAULT_HOSTNAME     "smalltv"

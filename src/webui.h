@@ -58,10 +58,13 @@ small.hint{display:block;color:var(--mut);margin-top:4px;font-size:12px}
 <header><span id="dot" class="dot"></span><h1>SmallTV</h1><span id="chip" class="chip" style="display:none"></span><span id="hi" class="muted"></span></header>
 <nav>
  <button data-t="status" class="active">Status</button>
+ <button data-t="screen">Screen</button>
  <button data-t="wifi">WiFi</button>
  <button data-t="display">Display</button>
+ <button data-t="clock">Clock</button>
  <button data-t="ticker">Ticker</button>
- <button data-t="usage">Usage</button>
+ <button data-t="usage">Claude</button>
+ <button data-t="codex">Codex</button>
  <button data-t="radar">Radar</button>
  <button data-t="update">Update</button>
 </nav>
@@ -71,6 +74,21 @@ small.hint{display:block;color:var(--mut);margin-top:4px;font-size:12px}
   <div class="card"><h2>Device</h2><div id="statusBox" class="muted">Loading...</div></div>
   <div class="card"><h2>Tickers</h2><div id="tickBox" class="muted">-</div>
    <button class="btn sec" style="margin-top:10px" onclick="refreshNow()">Refresh data now</button></div>
+ </section>
+
+ <!-- SCREEN MIRROR -->
+ <section id="screen" class="tab">
+  <div class="card"><h2>What the device is showing</h2>
+   <div style="text-align:center">
+    <canvas id="mirror" width="240" height="240"
+     style="width:200px;height:240px;image-rendering:pixelated;border-radius:10px;border:1px solid var(--bd);background:#000"></canvas>
+   </div>
+   <div style="text-align:center;margin-top:10px">
+    <span id="mirrorMode" class="muted"></span>
+    <button class="btn sec" style="margin-left:10px" onclick="mirrorTick()">Refresh</button>
+   </div>
+   <small class="hint">A <b>reconstruction</b>, not a screenshot: the panel has no read-back line, so the device reports which face is active plus the values on it and this redraws them. Fonts and spacing are approximated &mdash; the numbers, colours and layout are the real ones. Updates every 3 s while this tab is open.</small>
+  </div>
  </section>
 
  <!-- WIFI -->
@@ -87,6 +105,14 @@ small.hint{display:block;color:var(--mut);margin-top:4px;font-size:12px}
    <label>Hostname</label><input id="hostname" type="text" placeholder="smalltv">
    <small class="hint">Reachable as <code>http://&lt;hostname&gt;.local</code> via mDNS. Running several SmallTVs? Give each its own name (<code>smalltv-desk</code>, <code>smalltv-shelf</code>) so browsers and the clawdmeter daemon's <code>--push-to</code> reach the right device. Saving a new name reboots the device.</small>
   </div>
+  <div class="card"><h2>Web UI access</h2>
+   <label>Username</label><input id="uiUser" type="text" placeholder="admin" autocomplete="username">
+   <label>Password <span class="muted" id="uiPassState"></span></label>
+   <input id="uiPass" type="password" placeholder="(unchanged)" autocomplete="new-password">
+   <div class="chk"><input id="uiPassClear" type="checkbox"><label>Remove the password (disable login)</label></div>
+   <div class="chk"><input id="hideHttpMdns" type="checkbox"><label>Hide from network browsers (don't advertise over mDNS)</label></div>
+   <small class="hint">Set a password and every settings page, backup and firmware update needs it &mdash; the two usage push endpoints stay open so the PC daemons keep working. <b>Forgot it?</b> Power-cycle the device: for <b>2 minutes</b> after boot the UI is unlocked so you can set a new one. Leaving the password blank disables login entirely. This authenticates callers but does not encrypt traffic &mdash; it is still plain HTTP on your LAN.</small>
+  </div>
   <div class="card"><h2>Setup hotspot (AP)</h2>
    <label>AP name</label><input id="apSsid" type="text">
    <label>AP password <span class="muted">(blank = open, else min 8 chars)</span></label>
@@ -100,18 +126,24 @@ small.hint{display:block;color:var(--mut);margin-top:4px;font-size:12px}
   <div class="card"><h2>Mode</h2>
    <label>What this device shows</label>
    <select id="mode" onchange="modeChanged()">
+    <option value="clock">Clock + weather</option>
     <option value="stocks">Stock / crypto ticker</option>
     <option value="usage">Claude usage</option>
+    <option value="codex">Codex usage</option>
+    <option value="all">Everything (clock + weather + both meters)</option>
     <option value="radar">Plane radar</option>
     <option value="carousel">Carousel (rotate modes)</option>
    </select>
    <div id="carouselRow">
     <label>Switch mode every (s)</label><input id="carouselSec" type="number" min="5" max="3600">
+    <div class="chk"><input id="carouselClock" type="checkbox"><label>Clock + weather</label></div>
     <div class="chk"><input id="carouselTicker" type="checkbox"><label>Ticker</label></div>
     <div class="chk"><input id="carouselUsage" type="checkbox"><label>Claude usage</label></div>
+    <div class="chk"><input id="carouselCodex" type="checkbox"><label>Codex usage</label></div>
+    <div class="chk"><input id="carouselAll" type="checkbox"><label>Everything (combined)</label></div>
     <div class="chk"><input id="carouselRadar" type="checkbox"><label>Plane radar</label></div>
    </div>
-   <small class="hint">Pick the active feature, then configure it in its own tab. Carousel rotates through the ticked features.</small>
+   <small class="hint">Pick the active feature, then configure it in its own tab. Carousel rotates through the ticked features, in the order listed above, holding each for the dwell time set here.</small>
   </div>
   <div class="card"><h2>Screen</h2>
    <label>Brightness: <span id="brVal"></span>%</label>
@@ -196,6 +228,41 @@ small.hint{display:block;color:var(--mut);margin-top:4px;font-size:12px}
   </div>
  </section>
 
+ <!-- CLOCK + WEATHER (feature) -->
+ <section id="clock" class="tab">
+  <div class="card"><h2>Clock face</h2>
+   <div class="row">
+    <div><label>City label</label><input id="wxCity" type="text" maxlength="14" placeholder="Seoul"></div>
+    <div><label>Country badge</label><input id="wxCountry" type="text" maxlength="3" placeholder="KR"></div>
+   </div>
+   <label>Time format</label>
+   <select id="wxFormat24h"><option value="true">24-hour</option><option value="false">12-hour (AM/PM)</option></select>
+   <div class="chk"><input id="wxShowSeconds" type="checkbox"><label>Show seconds</label></div>
+   <div class="chk"><input id="wxShowDate" type="checkbox"><label>Show date + weekday</label></div>
+   <div class="chk"><input id="wxShowIp" type="checkbox"><label>Show device IP under the city</label></div>
+   <small class="hint">The clock needs the timezone set under <b>Display &gt; Time &amp; night mode</b>; until NTP syncs it shows <code>--:--</code>. City and country are labels only — the forecast comes from the coordinates below.</small>
+  </div>
+  <div class="card"><h2>Weather</h2>
+   <div class="chk"><input id="wxEnabled" type="checkbox"><label>Show weather on the clock face</label></div>
+   <div class="row">
+    <div><label>Latitude</label><input id="wxLat" type="number" step="0.0001" placeholder="52.3676"></div>
+    <div><label>Longitude</label><input id="wxLon" type="number" step="0.0001" placeholder="4.9041"></div>
+   </div>
+   <label>Units</label>
+   <select id="wxUnitsF"><option value="false">Celsius</option><option value="true">Fahrenheit</option></select>
+   <div class="chk"><input id="wxShowHumidity" type="checkbox"><label>Show humidity row</label></div>
+   <label>Source</label>
+   <select id="wxSource" onchange="wxSrcChanged()">
+    <option value="direct">Open-Meteo (device fetches directly)</option>
+    <option value="webhook">Webhook (LAN proxy)</option>
+   </select>
+   <div id="wxWebhookRow"><label>Webhook URL</label>
+    <input id="wxWebhookUrl" type="url" placeholder="http://192.168.1.10:5678/weather"></div>
+   <label>Refresh weather (s)</label><input id="wxPollSec" type="number" min="300" max="21600">
+   <small class="hint" id="wxSrcHint"></small>
+  </div>
+ </section>
+
  <!-- USAGE (feature) -->
  <section id="usage" class="tab">
   <div class="card"><h2>Claude usage</h2>
@@ -203,6 +270,16 @@ small.hint{display:block;color:var(--mut);margin-top:4px;font-size:12px}
    <input id="usageUrl" type="url" placeholder="http://192.168.1.10:8787/">
    <label>Refresh data (s)</label><input id="usagePollSec" type="number" min="10" max="3600">
    <small class="hint">Runs on the PC-side <a href="https://github.com/giovi321/clawdmeter-daemon" target="_blank">clawdmeter-daemon</a>, which reads your Claude usage and sends it here. <b>Pull:</b> set the Usage URL to the daemon. <b>Push:</b> leave it blank and run the daemon with <code>--push-to &lt;hostname&gt;.local</code> (for networks where the device cannot reach the PC). Running several SmallTVs? Give each a unique hostname in the WiFi tab so every PC pushes to its own device. Idle animation plays until data arrives.</small>
+  </div>
+ </section>
+
+ <!-- CODEX (feature) -->
+ <section id="codex" class="tab">
+  <div class="card"><h2>Codex usage</h2>
+   <label>Codex daemon URL</label>
+   <input id="codexUrl" type="url" placeholder="http://192.168.1.10:8788/">
+   <label>Refresh data (s)</label><input id="codexPollSec" type="number" min="10" max="3600">
+   <small class="hint">Fed by the same <a href="https://github.com/giovi321/clawdmeter-daemon" target="_blank">clawdmeter-daemon</a>, which reads your OpenAI Codex limits. <b>Pull:</b> point this at the daemon's Codex port. <b>Push:</b> leave it blank and run the daemon with <code>--codex</code>, which POSTs to <code>/api/usage2</code>. Plans without a rolling 5-hour window show the weekly meter only.</small>
   </div>
  </section>
 
@@ -332,18 +409,31 @@ var TZMAP={
  'America/Phoenix':'MST7','America/Los_Angeles':'PST8PDT,M3.2.0,M11.1.0',
  'America/Anchorage':'AKST9AKDT,M3.2.0,M11.1.0','America/Sao_Paulo':'<-03>3',
  'America/Mexico_City':'CST6','America/Bogota':'<-05>5','America/Argentina/Buenos_Aires':'<-03>3',
- 'Asia/Dubai':'<+04>-4','Asia/Karachi':'PKT-5','Asia/Kolkata':'IST-5:30',
- 'Asia/Dhaka':'<+06>-6','Asia/Bangkok':'<+07>-7','Asia/Jakarta':'WIB-7',
+ 'Asia/Riyadh':'<+03>-3','Asia/Kuwait':'<+03>-3','Asia/Qatar':'<+03>-3',
+ 'Asia/Bahrain':'<+03>-3','Asia/Baghdad':'<+03>-3','Asia/Aden':'<+03>-3',
+ 'Asia/Amman':'<+03>-3','Asia/Damascus':'<+03>-3',
+ 'Asia/Beirut':'EET-2EEST,M3.5.0/0,M10.5.0/0','Asia/Jerusalem':'IST-2IDT,M3.4.4/26,M10.5.0',
+ 'Asia/Tehran':'<+0330>-3:30','Asia/Kabul':'<+0430>-4:30',
+ 'Asia/Dubai':'<+04>-4','Asia/Muscat':'<+04>-4','Asia/Baku':'<+04>-4',
+ 'Asia/Tashkent':'<+05>-5','Asia/Almaty':'<+05>-5',
+ 'Asia/Karachi':'PKT-5','Asia/Kolkata':'IST-5:30','Asia/Colombo':'<+0530>-5:30',
+ 'Asia/Kathmandu':'<+0545>-5:45',
+ 'Asia/Dhaka':'<+06>-6','Asia/Yangon':'<+0630>-6:30',
+ 'Asia/Bangkok':'<+07>-7','Asia/Jakarta':'WIB-7','Asia/Ho_Chi_Minh':'<+07>-7',
  'Asia/Shanghai':'CST-8','Asia/Hong_Kong':'HKT-8','Asia/Singapore':'<+08>-8',
+ 'Asia/Kuala_Lumpur':'<+08>-8','Asia/Manila':'PST-8',
  'Asia/Taipei':'CST-8','Asia/Tokyo':'JST-9','Asia/Seoul':'KST-9',
+ 'Africa/Cairo':'EET-2EEST,M4.5.5/0,M10.5.4/24','Africa/Nairobi':'EAT-3',
+ 'Africa/Lagos':'WAT-1','Africa/Johannesburg':'SAST-2','Africa/Algiers':'CET-1',
+ 'Atlantic/Reykjavik':'GMT0',
  'Australia/Perth':'AWST-8','Australia/Sydney':'AEST-10AEDT,M10.1.0,M4.1.0/3',
  'Australia/Adelaide':'ACST-9:30ACDT,M10.1.0,M4.1.0/3','Australia/Brisbane':'AEST-10',
  'Pacific/Auckland':'NZST-12NZDT,M9.5.0,M4.1.0/3','Pacific/Honolulu':'HST10'};
 function fillTz(){var s=$('tz');if(!s)return;var keys=Object.keys(TZMAP).filter(function(k){return k!==''});
  keys.sort();s.innerHTML='<option value="">UTC</option>'+keys.map(function(k){return '<option value="'+k+'">'+k+'</option>'}).join('');}
 
-var MODEOPT={ticker:'stocks',usage:'usage',radar:'radar'};
-var CAROPT={ticker:'carouselTicker',usage:'carouselUsage',radar:'carouselRadar'};
+var MODEOPT={clock:'clock',ticker:'stocks',usage:'usage',codex:'codex',all:'all',radar:'radar'};
+var CAROPT={clock:'carouselClock',ticker:'carouselTicker',usage:'carouselUsage',codex:'carouselCodex',all:'carouselAll',radar:'carouselRadar'};
 function hideFeat(name){
  var b=document.querySelector('nav button[data-t="'+name+'"]'); if(b)b.remove();
  var sec=$(name); if(sec)sec.remove();
@@ -353,10 +443,14 @@ function hideFeat(name){
 function modeChanged(){if(!$('mode'))return;
  $('carouselRow').style.display=$('mode').value==='carousel'?'block':'none';}
 function loadConfig(){return j('/api/config').then(function(c){C=c;
- var f=c.features||{}; ['ticker','usage','radar'].forEach(function(k){if(f[k]===false)hideFeat(k)});
- var t=c.ticker||{}, u=c.usage||{};
+ var f=c.features||{}; ['clock','ticker','usage','codex','all','radar'].forEach(function(k){if(f[k]===false)hideFeat(k)});
+ var t=c.ticker||{}, u=c.usage||{}, x=c.codex||{}, wx=c.weather||{};
  // shared
  ['apSsid','apPass','hostname'].forEach(function(k){$(k).value=c[k]!=null?c[k]:''});
+ // web UI access
+ sv('uiUser',c.uiUser||'admin'); $('uiPass').value='';
+ sc('uiPassClear',false); sc('hideHttpMdns',c.hideHttpMdns!==false);
+ $('uiPassState').textContent=c.uiPassSet?'(set - leave blank to keep)':'(none - login disabled)';
  renderWifi(c.wifi||(c.staSsid?[{ssid:c.staSsid,passSet:c.staPassSet}]:[]));
  $('brightness').value=c.brightness; $('brVal').textContent=c.brightness;
  $('rotation').value=c.rotation;
@@ -374,6 +468,18 @@ function loadConfig(){return j('/api/config').then(function(c){C=c;
  $('mode').value=c.mode||'stocks'; modeChanged();
  sv('carouselSec',c.carouselSec||30);
  sc('carouselTicker',c.carouselTicker!==false); sc('carouselUsage',c.carouselUsage!==false); sc('carouselRadar',c.carouselRadar!==false);
+ sc('carouselCodex',c.carouselCodex!==false); sc('carouselClock',c.carouselClock!==false);
+ sc('carouselAll',c.carouselAll===true);   // combined screen is opt-in
+ // clock + weather slice
+ sv('wxCity',wx.city); sv('wxCountry',wx.country);
+ sv('wxFormat24h',wx.format24h===false?'false':'true');
+ sc('wxShowSeconds',wx.showSeconds!==false); sc('wxShowDate',wx.showDate!==false);
+ sc('wxShowIp',wx.showIp!==false); sc('wxShowHumidity',wx.showHumidity!==false);
+ sc('wxEnabled',wx.enabled!==false);
+ sv('wxLat',wx.lat); sv('wxLon',wx.lon);
+ sv('wxUnitsF',wx.unitsF?'true':'false');
+ sv('wxPollSec',wx.pollSec||900);
+ sv('wxSource',wx.source||'direct'); sv('wxWebhookUrl',wx.webhookUrl); wxSrcChanged();
  // ticker slice
  T_TEXT.forEach(function(k){sv(k,t[k])});
  T_NUM.forEach(function(k){sv(k,t[k])});
@@ -384,6 +490,9 @@ function loadConfig(){return j('/api/config').then(function(c){C=c;
  // usage slice
  sv('usageUrl',u.usageUrl);
  sv('usagePollSec',u.pollSec);
+ // codex slice
+ sv('codexUrl',x.usageUrl);
+ sv('codexPollSec',x.pollSec);
  // radar slice
  var r=c.radar||{};
  sv('radarLat',r.lat); sv('radarLon',r.lon);
@@ -443,15 +552,154 @@ function radarSrcChanged(){if(!$('radarSource'))return;var d=$('radarSource').va
   ?'The device fetches <b>adsb.fi</b> directly over HTTPS (no key, ~1 req/s). Tight on RAM in busy airspace — use the webhook if it drops.'
   :'The device requests <code>?lat=..&amp;lon=..&amp;dist=..</code> from your LAN proxy, which pre-filters adsb.fi to a small JSON. Most reliable on the ESP8266.';}
 
+function wxSrcChanged(){if(!$('wxSource'))return;var d=$('wxSource').value!=='webhook';
+ $('wxWebhookRow').style.display=d?'none':'block';
+ $('wxSrcHint').innerHTML=d
+  ?'The device fetches <b>api.open-meteo.com</b> directly over HTTPS — free, no API key, no account. That handshake is the heavy one on the ESP8266, so the refresh is capped at once every 5 minutes and a failed fetch backs off.'
+  :'The device requests <code>?lat=..&amp;lon=..</code> from your own endpoint, which must answer with the Open-Meteo JSON shape (<code>current.temperature_2m</code>, <code>current.weather_code</code>, <code>current.is_day</code>, <code>current.relative_humidity_2m</code>, optional <code>daily</code> arrays). Plain HTTP here avoids TLS entirely — the most reliable option on the ESP8266.';}
+
+// ---- screen mirror --------------------------------------------------------
+// Redraws the active face from /api/status. The device cannot hand back pixels
+// (no read line on the panel), so this reproduces the same layout from the same
+// values. Geometry mirrors the firmware's 6x8 font: a glyph at text size N is
+// 6N wide and 8N tall, and each string is stretched to exactly that width so
+// the columns line up like they do on the panel.
+var MC={amber:'#ffa500',claude:'#d97757',teal:'#10a37f',green:'#84ff00',dim:'#848284',
+ barbg:'#212421',white:'#ffffff',red:'#ff0000',cloud:'#adaead',rain:'#4499ff',rule:'#2a2a28'};
+function mtxt(c,s,x,y,sz,col){s=String(s);if(!s.length)return;c.save();c.fillStyle=col;
+ c.font=(8*sz)+'px ui-monospace,Consolas,monospace';c.textBaseline='top';
+ var w=c.measureText(s).width||1;c.translate(x,y);c.scale((6*sz*s.length)/w,1);c.fillText(s,0,0);c.restore();}
+function mtw(s,sz){return 6*sz*String(s).length}
+function mbar(c,x,y,w,h,frac,col){c.fillStyle=MC.barbg;c.beginPath();c.roundRect(x,y,w,h,h/2);c.fill();
+ var fw=Math.round(w*Math.max(0,Math.min(1,frac)));if(fw>0){c.fillStyle=col;c.beginPath();c.roundRect(x,y,Math.max(fw,h/2),h,h/2);c.fill();}}
+function mshort(m){if(m<=0)return'now';var d=Math.floor(m/1440),h=Math.floor((m%1440)/60),n=m%60;
+ return d>0?(d+'d'+h+'h'):h>0?(h+'h'+(n<10?'0':'')+n+'m'):(n+'m')}
+function mlong(m){if(m<=0)return'now';var d=Math.floor(m/1440),h=Math.floor((m%1440)/60),n=m%60;
+ return d>0?(d+'d '+h+'h'):h>0?(h+'h '+(n<10?'0':'')+n+'m'):(n+'m')}
+function micon(c,cx,cy,kind,isDay,scale){var r=9*(scale||1);c.save();
+ if(kind===0){c.fillStyle=isDay?MC.amber:'#c6c6c6';c.beginPath();c.arc(cx,cy,r,0,7);c.fill();
+  if(!isDay){c.fillStyle='#000';c.beginPath();c.arc(cx+r/2,cy-r/3,r,0,7);c.fill();}}
+ else{c.fillStyle=MC.cloud;[[-5,2,5],[2,-2,7],[9,2,5]].forEach(function(p){c.beginPath();c.arc(cx+p[0],cy+p[1],p[2],0,7);c.fill()});
+  c.fillRect(cx-5,cy+2,14,5);
+  if(kind>=4&&kind<=6){c.strokeStyle=kind===6?'#dfffff':MC.rain;c.lineWidth=2;
+   for(var i=0;i<3;i++){c.beginPath();c.moveTo(cx-6+i*6,cy+9);c.lineTo(cx-8+i*6,cy+15);c.stroke();}}
+  if(kind===7){c.fillStyle='#ffff00';c.beginPath();c.moveTo(cx-2,cy+8);c.lineTo(cx+4,cy+8);c.lineTo(cx-1,cy+16);c.fill();}}
+ c.restore();}
+var WXL=['Clear','Partly','Cloudy','Fog','Drizzle','Rain','Snow','Storm','--'];
+var MDAY=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+function mrow(c,ty,label,pct,resetMin,brand){
+ mtxt(c,label,6,ty+11,1,MC.dim);
+ var pc=Math.round(pct)+'%';
+ mtxt(c,pc,76-mtw(pc,3),ty+3,3,MC.white);
+ mbar(c,82,ty+8,76,10,pct/100,pct>=90?MC.red:brand);
+ mtxt(c,mshort(resetMin),164,ty+6,2,MC.white);
+}
+
+function mdrawAll(c,st,cfg){
+ var w=cfg.weather||{},wx=st.wx||{},cl=st.claude||{},cx=st.codex||{};
+ var wxOn=wx.valid&&w.enabled!==false;
+ var x=6;
+ if(w.city){mtxt(c,w.city,x,6,2,MC.amber);x+=mtw(w.city,2)+8;}
+ if(w.country){var bw=mtw(w.country,2)+10;c.fillStyle=MC.green;c.beginPath();c.roundRect(x,4,bw,20,5);c.fill();
+  mtxt(c,w.country,x+5,6,2,'#000');}
+ if(wxOn){var tb=Math.round(wx.temp)+(w.unitsF?'F':'C');mtxt(c,tb,240-6-mtw(tb,2),6,2,MC.white);
+  var lbl=WXL[wx.kind]||'--';mtxt(c,lbl,240-6-mtw(tb,2)-8-mtw(lbl,1),12,1,MC.dim);}
+ var tm=st.time?st.time.split(' ')[1]:null;
+ if(tm){var hh=parseInt(tm.split(':')[0]),mm=tm.split(':')[1],h12=hh;
+  if(w.format24h===false){h12=hh%12;if(h12===0)h12=12;}
+  var hs=(h12<10?'0':'')+h12;
+  mtxt(c,hs+':',8,28,4,MC.white); mtxt(c,mm,8+mtw(hs+':',4),28,4,MC.amber);
+  if(w.format24h===false) mtxt(c,hh<12?'AM':'PM',8+mtw('00:00',4)+6,28+32-16,2,MC.dim);
+ } else mtxt(c,'--:--',8,28,4,MC.dim);
+ if(wxOn) micon(c,202,46,wx.kind,wx.isDay,1);
+ if(st.time){var d=st.time.split(' ')[0].split('-');var ds=d[2]+'/'+d[1];
+  mtxt(c,ds,8,74,2,MC.white);
+  var wd=MDAY[new Date(st.time.replace(' ','T')).getDay()];mtxt(c,wd,8+mtw(ds,2)+8,74,2,MC.green);}
+ if(wxOn&&w.showHumidity!==false&&wx.hum>=0){var hb=wx.hum+'%';mtxt(c,hb,240-6-mtw(hb,2),74,2,MC.dim);}
+ c.fillStyle=MC.rule;c.fillRect(6,96,228,1);
+ mtxt(c,'CLAUDE',6,102,1,MC.claude);
+ if(cl.fresh){mrow(c,112,'5h',cl.s,cl.sr,MC.claude);mrow(c,144,'7d',cl.w,cl.wr,MC.claude);}
+ else mtxt(c,cl.error?'daemon error':'waiting...',6+mtw('CLAUDE',1)+8,102,1,MC.dim);
+ mtxt(c,'CODEX',6,176,1,MC.teal);
+ if(cx.fresh){ if(cx.pl) mtxt(c,cx.pl,6+mtw('CODEX',1)+8,176,1,MC.dim);
+  if(cx.s>=0){mrow(c,186,'5h',cx.s,cx.sr,MC.teal);mtxt(c,'7d '+Math.round(cx.w)+'%',120,180,1,MC.white);}
+  else mrow(c,186,'7d',cx.w,cx.wr,MC.teal); }
+ else mtxt(c,cx.error?'daemon error':'waiting...',6+mtw('CODEX',1)+8,176,1,MC.dim);
+}
+
+function mdrawClock(c,st,cfg){
+ var w=cfg.weather||{},wx=st.wx||{};var wxOn=wx.valid&&w.enabled!==false;
+ var x=8;
+ if(w.city){mtxt(c,w.city,x,8,2,MC.amber);x+=mtw(w.city,2)+10;}
+ if(w.country){var bw=mtw(w.country,2)+12;c.fillStyle=MC.green;c.beginPath();c.roundRect(x,6,bw,20,5);c.fill();
+  mtxt(c,w.country,x+6,8,2,'#000');}
+ if(wxOn) micon(c,214,18,wx.kind,wx.isDay,1);
+ if(w.showIp!==false) mtxt(c,st.ip||'',8,32,2,MC.white);
+ var tm=st.time?st.time.split(' ')[1]:null;
+ if(tm){var hh=parseInt(tm.split(':')[0]),mm=tm.split(':')[1],h12=hh;
+  if(w.format24h===false){h12=hh%12;if(h12===0)h12=12;}
+  var hs=(h12<10?'0':'')+h12;
+  mtxt(c,hs+':',6,58,6,MC.white);mtxt(c,mm,6+mtw(hs+':',6),58,6,MC.amber);
+  if(wxOn){var lbl=WXL[wx.kind]||'--';var bw2=Math.min(mtw(lbl,1)+8,240-188);
+   c.fillStyle='#fff';c.beginPath();c.roundRect(188,58,bw2,16,3);c.fill();mtxt(c,lbl,192,63,1,'#000');}
+  if(w.showSeconds!==false) mtxt(c,'--',188,84,4,MC.white);
+ } else mtxt(c,'--:--',6,58,6,MC.dim);
+ if(st.time&&w.showDate!==false){var d=st.time.split(' ')[0].split('-');
+  var ds=d[2]+'/'+d[1]+'/'+d[0];mtxt(c,ds,8,118,2,MC.white);
+  var wd=MDAY[new Date(st.time.replace(' ','T')).getDay()];mtxt(c,wd,8+mtw(ds,2)+10,118,2,MC.green);}
+ if(!wxOn){mtxt(c,'weather n/a',8,148,2,MC.dim);return}
+ c.fillStyle=MC.white;c.fillRect(12,148,5,13);c.fillStyle=MC.red;c.beginPath();c.arc(14,163,5,0,7);c.fill();
+ var lo=w.unitsF?14:-10,hi=w.unitsF?104:40;
+ mbar(c,34,153,56,10,(wx.temp-lo)/(hi-lo),MC.rain);
+ mtxt(c,Math.round(wx.temp)+(w.unitsF?'F':'C'),100,150,2,MC.white);
+ if(w.showHumidity!==false&&wx.hum>=0){c.fillStyle=MC.green;c.beginPath();c.arc(14,190,6,0,7);c.fill();
+  mbar(c,34,183,56,10,wx.hum/100,MC.green);mtxt(c,wx.hum+'%',100,180,2,MC.white);}
+}
+
+function mdrawMeter(c,st,brand,name,d){
+ mtxt(c,name,56,12,3,MC.white);
+ c.fillStyle=brand;c.beginPath();c.arc(22,22,11,0,7);c.fill();
+ if(!d||!d.valid){mtxt(c,d&&d.error?'daemon error':'waiting...',70,116,2,MC.dim);return}
+ function card(ty,h,lbl,pct,rst){c.fillStyle='#1f1f1e';c.beginPath();c.roundRect(8,ty,224,h,8);c.fill();
+  mtxt(c,Math.round(pct)+'%',22,ty+10,5,MC.white);
+  mtxt(c,lbl,232-14-mtw(lbl,2),ty+12,2,MC.dim);
+  mbar(c,22,ty+h-30,196,12,pct/100,pct>=90?MC.red:brand);
+  mtxt(c,'Resets in '+mlong(rst),22,ty+h-18,2,MC.dim);}
+ if(d.s>=0){card(50,82,'5h',d.s,d.sr);card(138,82,'7d',d.w,d.wr);}
+ else {card(50,140,'7d',d.w,d.wr); if(d.pl) mtxt(c,d.pl,22,200,2,MC.dim);}
+}
+
+function mirrorTick(){
+ var sec=$('screen'); if(!sec||!sec.classList.contains('active'))return;
+ j('/api/status').then(function(st){
+  var cv=$('mirror'),c=cv.getContext('2d');
+  c.fillStyle='#000';c.fillRect(0,0,240,240);
+  var scr=st.screen||'';
+  var names={all:'Everything (clock + weather + both meters)',clock:'Clock + weather',
+   usage:'Claude usage',codex:'Codex usage',stocks:'Ticker',radar:'Plane radar'};
+  $('mirrorMode').textContent='Showing: '+(names[scr]||scr||'unknown');
+  if(scr==='all')       mdrawAll(c,st,C||{});
+  else if(scr==='clock')mdrawClock(c,st,C||{});
+  else if(scr==='usage')mdrawMeter(c,st,MC.claude,'CLAUDE',st.claude);
+  else if(scr==='codex')mdrawMeter(c,st,MC.teal,'CODEX',st.codex);
+  else {mtxt(c,'not mirrored',40,110,2,MC.dim);mtxt(c,'('+(names[scr]||scr)+')',30,134,1,MC.dim);}
+ }).catch(function(){});
+}
+setInterval(mirrorTick,3000);
+
 function collect(){
  var o={mode:gv('mode'),
   carouselSec:parseInt(gv('carouselSec'))||30,
   carouselTicker:gc('carouselTicker'), carouselUsage:gc('carouselUsage'), carouselRadar:gc('carouselRadar'),
+  carouselCodex:gc('carouselCodex'), carouselClock:gc('carouselClock'), carouselAll:gc('carouselAll'),
   brightness:parseInt(gv('brightness'))||0,
   rotation:parseInt(gv('rotation')),
   autoBrightness:gc('autoBrightness'),
   backlightInverted:gc('backlightInverted'),
   hostname:gv('hostname'), apSsid:gv('apSsid'), apPass:gv('apPass'),
+  uiUser:gv('uiUser')||'admin', uiPass:gv('uiPass'), uiPassClear:gc('uiPassClear'),
+  hideHttpMdns:gc('hideHttpMdns'),
   wifi:collectWifi()};
  // ticker slice (only if compiled in)
  if($('ticker')){
@@ -469,6 +717,16 @@ function collect(){
  }
  // usage slice
  if($('usage')) o.usage={usageUrl:gv('usageUrl'), pollSec:parseInt(gv('usagePollSec'))||0};
+ // codex slice
+ if($('codex')) o.codex={usageUrl:gv('codexUrl'), pollSec:parseInt(gv('codexPollSec'))||0};
+ // clock + weather slice
+ if($('clock')) o.weather={enabled:gc('wxEnabled'),
+  lat:parseFloat(gv('wxLat'))||0, lon:parseFloat(gv('wxLon'))||0,
+  source:gv('wxSource'), webhookUrl:gv('wxWebhookUrl'),
+  unitsF:gv('wxUnitsF')==='true', pollSec:parseInt(gv('wxPollSec'))||900,
+  city:gv('wxCity'), country:gv('wxCountry'),
+  showIp:gc('wxShowIp'), showHumidity:gc('wxShowHumidity'),
+  format24h:gv('wxFormat24h')==='true', showSeconds:gc('wxShowSeconds'), showDate:gc('wxShowDate')};
  // clock slice
  if($('tz')){var _tzn=gv('tz'); var _tzp=(_tzn in TZMAP)?TZMAP[_tzn]:((C.clock&&C.clock.tz===_tzn&&C.clock.tzPosix)?C.clock.tzPosix:'UTC0');
   o.clock={tz:_tzn,tzPosix:_tzp,
