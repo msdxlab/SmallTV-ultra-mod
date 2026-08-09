@@ -14,7 +14,7 @@
 #define FW_NAME     "smalltv-ultra-mod"
 // Fork versioning is independent of upstream's: this is 1.0.0 of the fork,
 // built on smalltv-mod 2.8.2 (see UPSTREAM_VERSION, shown in the web UI).
-#define FW_VERSION       "1.0.0"
+#define FW_VERSION       "1.0.1"
 #define UPSTREAM_VERSION "2.8.2"
 
 // Project / update references (shown in the web UI; used by the GitHub self-update)

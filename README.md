@@ -1,4 +1,15 @@
+<div align="center">
+
+<img src="assets/logo.svg" width="120" alt="SmallTV-ultra-mod">
+
 # SmallTV-ultra-mod
+
+[![build](https://github.com/msdxlab/SmallTV-ultra-mod/actions/workflows/build.yml/badge.svg)](https://github.com/msdxlab/SmallTV-ultra-mod/actions/workflows/build.yml)
+[![license](https://img.shields.io/badge/license-WTFPL-blue)](LICENSE)
+[![platform](https://img.shields.io/badge/platform-ESP8266%20%7C%20ESP32--C2%20%7C%20ESP32-1f6feb)](platformio.ini)
+[![based on](https://img.shields.io/badge/based%20on-smalltv--mod%202.8.2-d97757)](https://github.com/giovi321/smalltv-mod)
+
+</div>
 
 Custom firmware for the **GeekMagic SmallTV** desk clock: a stock-style clock and
 weather face, plus live **Claude Code** and **OpenAI Codex** usage meters, all

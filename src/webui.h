@@ -279,7 +279,7 @@ small.hint{display:block;color:var(--mut);margin-top:4px;font-size:12px}
    <label>Codex daemon URL</label>
    <input id="codexUrl" type="url" placeholder="http://192.168.1.10:8788/">
    <label>Refresh data (s)</label><input id="codexPollSec" type="number" min="10" max="3600">
-   <small class="hint">Fed by the same <a href="https://github.com/giovi321/clawdmeter-daemon" target="_blank">clawdmeter-daemon</a>, which reads your OpenAI Codex limits. <b>Pull:</b> point this at the daemon's Codex port. <b>Push:</b> leave it blank and run the daemon with <code>--codex</code>, which POSTs to <code>/api/usage2</code>. Plans without a rolling 5-hour window show the weekly meter only.</small>
+   <small class="hint">Fed by <code>codexmeter.py</code> (in <a href="https://github.com/msdxlab/SmallTV-ultra-mod/tree/main/tools" target="_blank">tools/</a>), which reads your OpenAI Codex limits from the Codex CLI &mdash; no token cost. <b>Push:</b> leave this blank and run <code>codexmeter.py --push</code>, which POSTs to <code>/api/usage2</code>. <b>Pull:</b> run it with <code>--serve</code> and point this at it. Plans without a rolling 5-hour window show the weekly meter only.</small>
   </div>
  </section>
 
@@ -336,7 +336,7 @@ small.hint{display:block;color:var(--mut);margin-top:4px;font-size:12px}
     <button class="btn" style="margin-left:8px" onclick="selfUpdate()" id="ghUpBtn" disabled>Update now</button>
    </div>
    <div id="ghMsg" class="muted" style="margin-top:8px"></div>
-   <small class="hint">Pulls the newest release straight from <a id="repoLink" href="https://github.com/giovi321/smalltv-mod/releases" target="_blank">the GitHub repo</a>. HTTPS OTA is tight on the ESP8266; if it fails, use the manual upload below.</small>
+   <small class="hint">Pulls the newest release straight from <a id="repoLink" href="https://github.com/msdxlab/SmallTV-ultra-mod/releases" target="_blank">the GitHub repo</a>. HTTPS OTA is tight on the ESP8266; if it fails, use the manual upload below.</small>
   </div>
   <div class="card"><h2>Manual update (OTA)</h2>
    <input id="fw" type="file" accept=".bin">
@@ -360,8 +360,9 @@ small.hint{display:block;color:var(--mut);margin-top:4px;font-size:12px}
 
 <div style="text-align:center;padding:0 0 16px"><button class="btn" onclick="saveAll()">Save settings</button></div>
 <div style="text-align:center;padding:0 0 24px;font-size:12px">
- <a id="footRepo" href="https://github.com/giovi321/smalltv-mod" target="_blank" style="color:var(--acc2);text-decoration:none">GitHub: giovi321/smalltv-mod</a>
+ <a id="footRepo" href="https://github.com/msdxlab/SmallTV-ultra-mod" target="_blank" style="color:var(--acc2);text-decoration:none">GitHub: msdxlab/SmallTV-ultra-mod</a>
  <span id="footVer" class="muted"></span>
+ <div class="muted" style="margin-top:4px">fork of <a href="https://github.com/giovi321/smalltv-mod" target="_blank" style="color:var(--acc2);text-decoration:none">giovi321/smalltv-mod</a> <span id="footUp"></span></div>
 </div>
 <div id="toast" class="toast"></div>
 
@@ -817,7 +818,9 @@ function loadStatus(){j('/api/status').then(function(s){
  // Update tab was closed. Don't clobber an in-progress check/update message.
  if(!window._otaShown){window._otaShown=1;var gm=$('ghMsg');if(gm&&!gm.textContent&&s.updateMsg&&s.updateMsg!=='updating...')gm.textContent='Last update: '+s.updateMsg}
  var fv=$('footVer'); if(fv)fv.textContent=' v'+s.version;
- if(s.repo){var rl=$('repoLink'); if(rl)rl.href=s.repo+'/releases'; var fr=$('footRepo'); if(fr)fr.href=s.repo;}
+ if(s.repo){var rl=$('repoLink'); if(rl)rl.href=s.repo+'/releases';
+  var fr=$('footRepo'); if(fr){fr.href=s.repo; fr.textContent='GitHub: '+s.repo.replace(/^https?:\/\/github\.com\//,'');}}
+ var fu=$('footUp'); if(fu&&s.upstream)fu.textContent='v'+s.upstream;
  $('statusBox').innerHTML=
   kv('Firmware',s.fw+' '+s.version)+kv('Mode',s.mode.toUpperCase())+
   kv('Network',s.ssid||'-')+kv('IP',s.ip||'-')+kv('mDNS','http://'+(C.hostname||'smalltv')+'.local')+
