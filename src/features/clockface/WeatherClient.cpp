@@ -132,9 +132,12 @@ static bool fetchWeather(const Settings& s) {
 
   HTTPClient http;
   http.setTimeout(s.httpTimeout);
+  // The raw stream parser needs a body without HTTP chunk framing.
+  http.useHTTP10(true);
   http.setReuse(false);
   if (!http.begin(*client, url)) { g_lastStage = "begin"; return false; }
   http.addHeader("Accept", "application/json");
+  http.addHeader("Accept-Encoding", "identity");
   http.setUserAgent(OPENMETEO_USER_AGENT);
 
   int code = http.GET();
